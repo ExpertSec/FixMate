@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "81275638949",
+    "project_id": "electrofix-fd4c5",
+    "storage_bucket": "electrofix-fd4c5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:81275638949:android:9ed1439278fa63be9a694c",
+        "android_client_info": {
+          "package_name": "com.electrofix"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBZf_JuRtj98C7k_cdKZ4dC717_qZLpLF8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
