@@ -13,14 +13,17 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import com.electrofix.data.LocalAppContainer
 import com.electrofix.data.model.*
 import com.electrofix.navigation.Routes
 import com.electrofix.ui.components.common.*
 import com.electrofix.ui.theme.*
+import com.electrofix.ui.viewmodel.AuthViewModel
+import com.electrofix.ui.viewmodel.OrderViewModel
+import com.electrofix.ui.viewmodel.rememberViewModel
 
 @Composable
 fun CustomerHomeScreen(
-    onNewOrder: () -> Unit,
     onOrderClick: (String) -> Unit,
     onChatClick: (String) -> Unit,
     onProfileClick: () -> Unit,
@@ -28,16 +31,21 @@ fun CustomerHomeScreen(
     onOrdersClick: () -> Unit
 ) {
     val ef = MaterialTheme.efColors
+    val container = LocalAppContainer.current
+    val orderViewModel: OrderViewModel = rememberViewModel { OrderViewModel(container.orderRepository) }
+    val authViewModel: AuthViewModel = rememberViewModel { AuthViewModel(container.authRepository) }
     var currentRoute by remember { mutableStateOf(Routes.CUSTOMER_HOME) }
 
-    // Dummy data
-    val activeOrders = listOf(
-        Order("EFX-0091","c1","Anwar M.","t1","Budi T.","Motherboard gigabyte A520 Kv2",DeviceCategory.SMARTPHONE,"Layar retak",350_000L,status=OrderStatus.IN_PROGRESS),
-        Order("EFX-0088","c1","Anwar M.","t1","Budi T.","Laptop thinkpad L480",DeviceCategory.LAPTOP,"Overheating",180_000L,status=OrderStatus.IN_QUEUE)
-    )
-    val recentDone = listOf(
-        Order("EFX-0085","c1","Anwar M.","t1","Budi T.","PS5 DualSense",DeviceCategory.CONSOLE,"Stick drift",95_000L,status=OrderStatus.DONE)
-    )
+    LaunchedEffect(Unit) {
+        orderViewModel.loadMyOrders()
+        authViewModel.loadMe()
+    }
+
+    val allOrders = orderViewModel.myOrders
+    val activeOrders = allOrders.filter { it.status !in listOf(OrderStatus.DONE, OrderStatus.CANCELLED, OrderStatus.REJECTED, OrderStatus.PENDING_CONFIRMATION) }
+    val recentDone = allOrders.filter { it.status == OrderStatus.DONE }.take(3)
+    val displayName = authViewModel.loggedInUser?.name ?: "Pelanggan"
+    val avatarInitials = displayName.trim().split(" ").filter { it.isNotBlank() }.take(2).map { it.first().uppercaseChar() }.joinToString("")
 
     Scaffold(
         containerColor = ef.bgBase,
@@ -59,15 +67,6 @@ fun CustomerHomeScreen(
                     }
                 }
             )
-        },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick           = onNewOrder,
-                containerColor    = Blue600,
-                contentColor      = Color.White,
-                shape             = ShapeCircle,
-                modifier          = Modifier.size(54.dp)
-            ) { Text("+", fontSize = 24.sp, fontWeight = FontWeight.Light) }
         }
     ) { padding ->
         LazyColumn(
@@ -87,10 +86,10 @@ fun CustomerHomeScreen(
                 ) {
                     Column {
                         Text(getGreeting(), fontSize = 13.sp, color = ef.textSecondary)
-                        Text("Anwar Murtado", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = ef.textPrimary)
+                        Text(displayName, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = ef.textPrimary)
                     }
                     Box {
-                        EfAvatar("AM", 44.dp)
+                        EfAvatar(avatarInitials.ifBlank { "?" }, 44.dp)
                         Box(
                             Modifier.size(10.dp).align(Alignment.TopEnd)
                                 .clip(CircleShape).background(Red500)
@@ -106,9 +105,9 @@ fun CustomerHomeScreen(
                     Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    StatTile("2", "Aktif",   Amber400, Modifier.weight(1f))
-                    StatTile("5", "Selesai", Green400, Modifier.weight(1f))
-                    StatTile("4.8","Rating", Blue400,  Modifier.weight(1f))
+                    StatTile("${activeOrders.size}", "Aktif",   Amber400, Modifier.weight(1f))
+                    StatTile("${recentDone.size}", "Selesai", Green400, Modifier.weight(1f))
+                    StatTile("${allOrders.size}","Total", Blue400,  Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(16.dp))
             }
@@ -118,7 +117,7 @@ fun CustomerHomeScreen(
                 Column(Modifier.padding(horizontal = 20.dp)) {
                     SectionHeader("Aksi Cepat")
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        QuickActionTile("➕","Ajukan Servis", Modifier.weight(1f), onNewOrder)
+                        QuickActionTile("🔔","Notifikasi",    Modifier.weight(1f), onNotifClick)
                         QuickActionTile("📍","Lacak Order",   Modifier.weight(1f)) { onOrdersClick() }
                         QuickActionTile("💬","Chat",          Modifier.weight(1f)) {
                             onChatClick(activeOrders.firstOrNull()?.id ?: recentDone.firstOrNull()?.id ?: "")
@@ -126,6 +125,21 @@ fun CustomerHomeScreen(
                         QuickActionTile("🧾","Riwayat",       Modifier.weight(1f)) {}
                     }
                     Spacer(Modifier.height(20.dp))
+                }
+            }
+
+            // Needs confirmation (pengajuan dari teknisi)
+            val pendingConfirmation = allOrders.filter { it.status == OrderStatus.PENDING_CONFIRMATION }
+            if (pendingConfirmation.isNotEmpty()) {
+                item {
+                    Column(Modifier.padding(horizontal = 20.dp)) {
+                        SectionHeader("⚡ Menunggu Konfirmasi Anda")
+                    }
+                }
+                items(pendingConfirmation, key = { it.id }) { order ->
+                    Box(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
+                        OrderCard(order = order, onCardClick = { onOrderClick(order.id) })
+                    }
                 }
             }
 

@@ -4,10 +4,15 @@ import java.util.Date
 
 // ── Enums ─────────────────────────────────────────────────
 
-enum class UserRole { CUSTOMER, TECHNICIAN }
+enum class UserRole { CUSTOMER, TECHNICIAN, ADMIN }
+
+// Status verifikasi akun oleh Admin. Pelanggan & Teknisi wajib PENDING saat
+// mendaftar dan baru bisa login setelah di-APPROVED oleh Admin.
+enum class RegistrationStatus { PENDING, APPROVED, REJECTED }
 
 enum class OrderStatus {
-    PENDING,        // waiting for technician accept
+    PENDING_CONFIRMATION, // menunggu pelanggan konfirmasi pengajuan dari teknisi
+    PENDING,        // legacy, tidak dipakai lagi untuk order baru
     ACCEPTED,       // technician accepted
     RECEIVED,       // device physically received
     IN_QUEUE,       // waiting in work queue
@@ -37,6 +42,13 @@ data class User(
     val phone: String = "",
     val photoUrl: String = "",
     val role: UserRole = UserRole.CUSTOMER,
+    // Admin dibuat oleh sistem (bukan self-register) sehingga default APPROVED;
+    // Customer & Technician default PENDING saat pertama kali daftar.
+    val registrationStatus: RegistrationStatus = RegistrationStatus.APPROVED,
+    val specialization: String = "",   // hanya dipakai jika role == TECHNICIAN
+    val rating: Double = 0.0,          // hanya dipakai jika role == TECHNICIAN
+    val completedOrders: Int = 0,      // hanya dipakai jika role == TECHNICIAN
+    val isActive: Boolean = true,      // admin bisa nonaktifkan akun teknisi
     val createdAt: Date = Date()
 )
 

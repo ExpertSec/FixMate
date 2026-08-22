@@ -8,6 +8,7 @@ espressoCore = "3.7.0"
 lifecycleRuntimeKtx = "2.10.0"
 activityCompose = "1.13.0"
 composeBom = "2025.05.00"           # ← pakai versi terbaru
+lifecycleViewmodelComposeVersion = "2.8.7"
 navigationCompose = "2.8.5"
 lifecycleViewmodelCompose = "2.10.0"
 materialIconsExtended = "1.7.8"
@@ -22,6 +23,7 @@ tvMaterial = "1.1.0"
 [libraries]
 # bawaan project (jangan dihapus)
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+androidx-lifecycle-viewmodel-compose-v287 = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycleViewmodelComposeVersion" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "splashscreen" }   # ← tambahkan ini
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }

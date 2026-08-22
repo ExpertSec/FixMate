@@ -11,12 +11,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
+import com.electrofix.data.LocalAppContainer
 import com.electrofix.data.model.ChatMessage
 import com.electrofix.ui.components.common.*
 import com.electrofix.ui.theme.*
+import com.electrofix.ui.viewmodel.ChatViewModel
+import com.electrofix.ui.viewmodel.OrderViewModel
+import com.electrofix.ui.viewmodel.rememberViewModel
 import kotlinx.coroutines.launch
-import java.util.Date
 
 @Composable
 fun ChatScreen(
@@ -25,23 +29,26 @@ fun ChatScreen(
     onBack: () -> Unit
 ) {
     val ef = MaterialTheme.efColors
+    val container = LocalAppContainer.current
+    val chatViewModel: ChatViewModel = rememberViewModel {
+        ChatViewModel(container.chatRepository) { container.authRepository.currentAccessToken() }
+    }
+    val orderViewModel: OrderViewModel = rememberViewModel { OrderViewModel(container.orderRepository) }
+
     var inputText by remember { mutableStateOf("") }
+    var myUserId by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val scope     = rememberCoroutineScope()
 
-    // Dummy messages
-    val messages = remember {
-        mutableStateListOf(
-            ChatMessage("1", orderId, "tech", "Budi T.", "Halo Pak Anwar, permintaan servis iPhone 13 Pro sudah saya terima ya 👍", timestamp = Date()),
-            ChatMessage("2", orderId, "cust", "Anwar M.", "Terima kasih Pak Budi. Kira-kira berapa lama ya pengerjaannya?", timestamp = Date()),
-            ChatMessage("3", orderId, "tech", "Budi T.", "Estimasi 2-3 jam Pak, tergantung ketersediaan spare part layar. Saya foto kondisi awal dulu ya.", timestamp = Date()),
-            ChatMessage("4", orderId, "tech", "Budi T.", "Kondisi layar awal sudah didokumentasikan 📸", timestamp = Date()),
-            ChatMessage("5", orderId, "cust", "Anwar M.", "Oke siap Pak. Kalau spare part tersedia, langsung dikerjakan ya 🙏", timestamp = Date()),
-            ChatMessage("6", orderId, "tech", "Budi T.", "Siap Pak! Spare part sudah ada, sekarang mulai proses penggantian layar 🔧", timestamp = Date())
-        )
+    LaunchedEffect(orderId) {
+        myUserId = container.authRepository.currentUserId()
+        chatViewModel.loadHistoryThenConnect(orderId)
+        orderViewModel.loadOrderDetail(orderId)
     }
 
-    val myId = if (isCustomer) "cust" else "tech"
+    val messages = chatViewModel.messages
+    val order = orderViewModel.selectedOrder
+    val otherPartyName = if (isCustomer) (order?.technicianName?.ifBlank { "Teknisi" } ?: "Teknisi") else (order?.customerName ?: "Pelanggan")
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
@@ -64,7 +71,7 @@ fun ChatScreen(
                         Text("←", fontSize = 22.sp, color = ef.textPrimary)
                     }
                     EfAvatar(
-                        initials = if (isCustomer) "BT" else "AM",
+                        initials = otherPartyName.take(2).uppercase(),
                         size     = 42.dp,
                         gradient = Brush.linearGradient(
                             if (isCustomer) listOf(Amber500, Color(0xFFD97706))
@@ -73,55 +80,47 @@ fun ChatScreen(
                     )
                     Column(Modifier.weight(1f)) {
                         Text(
-                            if (isCustomer) "Budi Teknisi" else "Anwar Murtado",
+                            otherPartyName,
                             fontSize = 15.sp, fontWeight = FontWeight.Bold, color = ef.textPrimary
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Box(Modifier.size(6.dp).clip(CircleShape).background(Green400))
-                            Text("Online sekarang", fontSize = 11.sp, color = Green400)
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(if (chatViewModel.isConnected) Green400 else ef.textMuted))
+                            Text(if (chatViewModel.isConnected) "Online sekarang" else "Menyambungkan...", fontSize = 11.sp, color = if (chatViewModel.isConnected) Green400 else ef.textMuted)
                         }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(
-                            Modifier.size(36.dp).clip(ShapeMd).background(ef.bgInput).clickable { },
-                            contentAlignment = Alignment.Center
-                        ) { Text("📞", fontSize = 16.sp) }
-                        Box(
-                            Modifier.size(36.dp).clip(ShapeMd).background(ef.bgInput).clickable { },
-                            contentAlignment = Alignment.Center
-                        ) { Text("⋮", fontSize = 18.sp, color = ef.textPrimary) }
                     }
                 }
                 HorizontalDivider(color = ef.borderSubtle)
                 // Order context chip
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(ef.bgSurface)
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
+                if (order != null) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(ShapeSm)
-                            .background(Blue600.copy(.08f))
-                            .border(1.dp, ef.borderColor, ShapeSm)
-                            .padding(10.dp, 8.dp),
-                        verticalAlignment     = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .background(ef.bgSurface)
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
-                        Text("📱", fontSize = 16.sp)
-                        Column(Modifier.weight(1f)) {
-                            MonoText("#$orderId", color = Blue400)
-                            Text("iPhone 13 Pro · Sedang Dikerjakan", fontSize = 12.sp, color = ef.textSecondary)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(ShapeSm)
+                                .background(Blue600.copy(.08f))
+                                .border(1.dp, ef.borderColor, ShapeSm)
+                                .padding(10.dp, 8.dp),
+                            verticalAlignment     = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(order.deviceCategory.emoji, fontSize = 16.sp)
+                            Column(Modifier.weight(1f)) {
+                                MonoText("#${order.id.take(8)}", color = Blue400)
+                                Text(order.deviceName, fontSize = 12.sp, color = ef.textSecondary)
+                            }
+                            EfBadge(order.status)
                         }
-                        EfBadge(com.electrofix.data.model.OrderStatus.IN_PROGRESS)
                     }
+                    HorizontalDivider(color = ef.borderSubtle)
                 }
-                HorizontalDivider(color = ef.borderSubtle)
             }
         },
         bottomBar = {
@@ -169,16 +168,9 @@ fun ChatScreen(
                             .background(if (inputText.isNotBlank()) Blue600 else ef.bgInput)
                             .clickable {
                                 if (inputText.isNotBlank()) {
-                                    messages.add(
-                                        ChatMessage(
-                                            id       = messages.size.toString(),
-                                            orderId  = orderId,
-                                            senderId = myId,
-                                            text     = inputText
-                                        )
-                                    )
+                                    chatViewModel.sendMessage(inputText)
                                     inputText = ""
-                                    scope.launch { listState.animateScrollToItem(messages.size - 1) }
+                                    scope.launch { if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1) }
                                 }
                             },
                         contentAlignment = Alignment.Center
@@ -189,23 +181,41 @@ fun ChatScreen(
             }
         }
     ) { padding ->
+        if (chatViewModel.isLoading && messages.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Blue600)
+            }
+            return@Scaffold
+        }
+        if (chatViewModel.errorMessage != null && !chatViewModel.isConnected) {
+            Column(
+                Modifier.fillMaxSize().padding(padding).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text("⚠️", fontSize = 32.sp)
+                Spacer(Modifier.height(8.dp))
+                Text(chatViewModel.errorMessage ?: "", color = ef.textSecondary, fontSize = 13.sp, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(16.dp))
+                EfButton("Coba Lagi", { chatViewModel.loadHistoryThenConnect(orderId) })
+            }
+            return@Scaffold
+        }
         LazyColumn(
             state          = listState,
             modifier       = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            item {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Box(
-                        Modifier.clip(ShapeCircle).background(ef.bgElevated).padding(horizontal = 12.dp, vertical = 4.dp)
-                    ) {
-                        MonoText("Hari ini, 07:30", fontSize = 10.sp)
+            if (messages.isEmpty()) {
+                item {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text("Belum ada pesan. Mulai percakapan!", fontSize = 13.sp, color = ef.textMuted)
                     }
                 }
             }
-            items(messages) { msg ->
-                ChatBubble(msg = msg, isOwn = msg.senderId == myId)
+            items(messages, key = { it.id }) { msg ->
+                ChatBubble(msg = msg, isOwn = msg.senderId == myUserId)
             }
         }
     }
@@ -216,6 +226,7 @@ fun ChatScreen(
 @Composable
 private fun ChatBubble(msg: ChatMessage, isOwn: Boolean) {
     val ef = MaterialTheme.efColors
+    val timeFmt = remember { java.text.SimpleDateFormat("HH:mm", java.util.Locale("id", "ID")) }
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = if (isOwn) Arrangement.End else Arrangement.Start
@@ -243,7 +254,7 @@ private fun ChatBubble(msg: ChatMessage, isOwn: Boolean) {
                 )
             }
             Spacer(Modifier.height(3.dp))
-            MonoText("09:00", fontSize = 10.sp)
+            MonoText(timeFmt.format(msg.timestamp), fontSize = 10.sp)
         }
     }
 }

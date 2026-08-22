@@ -12,6 +12,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.electrofix.data.model.UserRole
+import com.electrofix.ui.screens.admin.*
 import com.electrofix.ui.screens.customer.*
 import com.electrofix.ui.screens.shared.*
 import com.electrofix.ui.screens.technician.*
@@ -24,11 +25,11 @@ object Routes {
     const val ROLE_SELECT    = "role_select"
     const val LOGIN          = "login/{role}"
     const val REGISTER       = "register/{role}"
+    const val PENDING_APPROVAL = "pending_approval/{role}"
 
     // Customer
     const val CUSTOMER_HOME      = "customer/home"
     const val CUSTOMER_ORDERS    = "customer/orders"
-    const val CUSTOMER_NEW_ORDER = "customer/new_order"
     const val CUSTOMER_TRACKING  = "customer/tracking/{orderId}"
     const val CUSTOMER_CHAT      = "customer/chat/{orderId}"
     const val CUSTOMER_RATING    = "customer/rating/{orderId}"
@@ -39,15 +40,23 @@ object Routes {
     // Technician
     const val TECH_HOME        = "technician/home"
     const val TECH_QUEUE       = "technician/queue"
+    const val TECH_NEW_ORDER   = "technician/new_order"
     const val TECH_ORDER_DETAIL = "technician/order/{orderId}"
     const val TECH_CHAT        = "technician/chat/{orderId}"
     const val TECH_HISTORY     = "technician/history"
     const val TECH_PROFILE     = "technician/profile"
     const val TECH_NOTIFICATIONS = "technician/notifications"
 
+    // Admin
+    const val ADMIN_HOME         = "admin/home"
+    const val ADMIN_VERIFICATION = "admin/verification"
+    const val ADMIN_TECHNICIANS  = "admin/technicians"
+    const val ADMIN_PROFILE      = "admin/profile"
+
     // Helpers to build routes with args
     fun login(role: UserRole) = "login/${role.name}"
     fun register(role: UserRole) = "register/${role.name}"
+    fun pendingApproval(role: UserRole) = "pending_approval/${role.name}"
     fun customerTracking(orderId: String) = "customer/tracking/$orderId"
     fun customerChat(orderId: String) = "customer/chat/$orderId"
     fun customerRating(orderId: String) = "customer/rating/$orderId"
@@ -80,7 +89,8 @@ fun ElectroFixNavGraph(
         composable(Routes.ROLE_SELECT) {
             RoleSelectScreen(
                 onCustomerSelected    = { navController.navigate(Routes.login(UserRole.CUSTOMER)) },
-                onTechnicianSelected  = { navController.navigate(Routes.login(UserRole.TECHNICIAN)) }
+                onTechnicianSelected  = { navController.navigate(Routes.login(UserRole.TECHNICIAN)) },
+                onAdminSelected       = { navController.navigate(Routes.login(UserRole.ADMIN)) }
             )
         }
 
@@ -92,7 +102,11 @@ fun ElectroFixNavGraph(
             LoginScreen(
                 role       = role,
                 onLogin    = {
-                    val dest = if (role == UserRole.CUSTOMER) Routes.CUSTOMER_HOME else Routes.TECH_HOME
+                    val dest = when (role) {
+                        UserRole.CUSTOMER   -> Routes.CUSTOMER_HOME
+                        UserRole.TECHNICIAN -> Routes.TECH_HOME
+                        UserRole.ADMIN      -> Routes.ADMIN_HOME
+                    }
                     navController.navigate(dest) {
                         popUpTo(Routes.ROLE_SELECT) { inclusive = true }
                     }
@@ -109,15 +123,31 @@ fun ElectroFixNavGraph(
             val role = UserRole.valueOf(backStack.arguments?.getString("role") ?: "CUSTOMER")
             RegisterScreen(
                 role    = role,
-                onDone  = { navController.navigate(Routes.login(role)) { popUpTo(Routes.REGISTER) { inclusive = true } } },
+                // Pelanggan & Teknisi tidak langsung bisa login setelah daftar —
+                // akun berstatus PENDING menunggu validasi Admin.
+                onDone  = { navController.navigate(Routes.pendingApproval(role)) { popUpTo(Routes.REGISTER) { inclusive = true } } },
                 onBack  = { navController.popBackStack() }
+            )
+        }
+
+        composable(
+            route = Routes.PENDING_APPROVAL,
+            arguments = listOf(navArgument("role") { type = NavType.StringType })
+        ) { backStack ->
+            val role = UserRole.valueOf(backStack.arguments?.getString("role") ?: "CUSTOMER")
+            PendingApprovalScreen(
+                role = role,
+                onBackToLogin = {
+                    navController.navigate(Routes.login(role)) {
+                        popUpTo(Routes.PENDING_APPROVAL) { inclusive = true }
+                    }
+                }
             )
         }
 
         // ── Customer ──────────────────────────────────────
         composable(Routes.CUSTOMER_HOME) {
             CustomerHomeScreen(
-                onNewOrder        = { navController.navigate(Routes.CUSTOMER_NEW_ORDER) },
                 onOrderClick      = { navController.navigate(Routes.customerTracking(it)) },
                 onChatClick       = { navController.navigate(Routes.customerChat(it)) },
                 onProfileClick    = { navController.navigate(Routes.CUSTOMER_PROFILE) },
@@ -133,16 +163,6 @@ fun ElectroFixNavGraph(
             )
         }
 
-        composable(Routes.CUSTOMER_NEW_ORDER) {
-            CustomerNewOrderScreen(
-                onSubmit = { orderId ->
-                    navController.navigate(Routes.customerTracking(orderId)) {
-                        popUpTo(Routes.CUSTOMER_NEW_ORDER) { inclusive = true }
-                    }
-                },
-                onBack = { navController.popBackStack() }
-            )
-        }
 
         composable(
             route = Routes.CUSTOMER_TRACKING,
@@ -211,11 +231,23 @@ fun ElectroFixNavGraph(
         // ── Technician ────────────────────────────────────
         composable(Routes.TECH_HOME) {
             TechnicianHomeScreen(
-                onOrderClick   = { navController.navigate(Routes.techOrderDetail(it)) },
-                onQueueClick   = { navController.navigate(Routes.TECH_QUEUE) },
-                onNotifClick   = { navController.navigate(Routes.TECH_NOTIFICATIONS) },
-                onProfileClick = { navController.navigate(Routes.TECH_PROFILE) },
-                onChatClick    = { navController.navigate(Routes.techChat(it)) }
+                onOrderClick    = { navController.navigate(Routes.techOrderDetail(it)) },
+                onQueueClick    = { navController.navigate(Routes.TECH_QUEUE) },
+                onNotifClick    = { navController.navigate(Routes.TECH_NOTIFICATIONS) },
+                onProfileClick  = { navController.navigate(Routes.TECH_PROFILE) },
+                onNewOrderClick = { navController.navigate(Routes.TECH_NEW_ORDER) },
+                onChatClick     = { navController.navigate(Routes.techChat(it)) }
+            )
+        }
+
+        composable(Routes.TECH_NEW_ORDER) {
+            TechnicianNewOrderScreen(
+                onSubmit = { orderId ->
+                    navController.navigate(Routes.techOrderDetail(orderId)) {
+                        popUpTo(Routes.TECH_NEW_ORDER) { inclusive = true }
+                    }
+                },
+                onBack = { navController.popBackStack() }
             )
         }
 
@@ -271,6 +303,36 @@ fun ElectroFixNavGraph(
             NotificationsScreen(
                 isCustomer = false,
                 onBack     = { navController.popBackStack() }
+            )
+        }
+
+        // ── Admin ─────────────────────────────────────────
+        composable(Routes.ADMIN_HOME) {
+            AdminHomeScreen(
+                onVerificationClick = { navController.navigate(Routes.ADMIN_VERIFICATION) },
+                onTechniciansClick  = { navController.navigate(Routes.ADMIN_TECHNICIANS) },
+                onProfileClick      = { navController.navigate(Routes.ADMIN_PROFILE) }
+            )
+        }
+
+        composable(Routes.ADMIN_VERIFICATION) {
+            AdminVerificationScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Routes.ADMIN_TECHNICIANS) {
+            AdminTechnicianListScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Routes.ADMIN_PROFILE) {
+            AdminProfileScreen(
+                isDarkTheme   = isDarkTheme,
+                onThemeToggle = onThemeToggle,
+                onLogout      = {
+                    navController.navigate(Routes.SPLASH) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                },
+                onBack = { navController.popBackStack() }
             )
         }
     }

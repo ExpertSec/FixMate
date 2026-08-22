@@ -13,9 +13,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import com.electrofix.data.LocalAppContainer
 import com.electrofix.data.model.*
 import com.electrofix.ui.components.common.*
 import com.electrofix.ui.theme.*
+import com.electrofix.ui.viewmodel.NotificationViewModel
+import com.electrofix.ui.viewmodel.rememberViewModel
 
 @Composable
 fun NotificationsScreen(
@@ -23,21 +26,12 @@ fun NotificationsScreen(
     onBack: () -> Unit
 ) {
     val ef = MaterialTheme.efColors
+    val container = LocalAppContainer.current
+    val viewModel: NotificationViewModel = rememberViewModel { NotificationViewModel(container.notificationRepository) }
 
-    val notifications = if (isCustomer) listOf(
-        AppNotification("1","c1","Status Diperbarui","Teknisi mulai mengerjakan iPhone 13 Pro Anda 🔧",NotificationType.ORDER_UPDATE,"EFX-0091",isRead=false),
-        AppNotification("2","c1","Pesan Baru","Budi Teknisi: Spare part sudah ada, mulai dikerjakan ya Pak",NotificationType.CHAT_MESSAGE,"EFX-0091",isRead=false),
-        AppNotification("3","c1","Pembayaran Dikonfirmasi","Pembayaran Rp 95.000 untuk servis PS5 berhasil",NotificationType.PAYMENT,"EFX-0085",isRead=true),
-        AppNotification("4","c1","Servis Selesai","PS5 DualSense Anda sudah selesai diperbaiki ✅",NotificationType.ORDER_UPDATE,"EFX-0085",isRead=true),
-        AppNotification("5","c1","Permintaan Diterima","Budi Teknisi menerima servis Laptop Asus ROG",NotificationType.ORDER_UPDATE,"EFX-0088",isRead=true)
-    ) else listOf(
-        AppNotification("1","t1","Permintaan Servis Baru","Samsung Galaxy S23 dari Anwar M. menunggu konfirmasi",NotificationType.ORDER_UPDATE,"EFX-0095",isRead=false),
-        AppNotification("2","t1","Pesan Baru","Anwar M.: Pak, sudah selesai belum?",NotificationType.CHAT_MESSAGE,"EFX-0091",isRead=false),
-        AppNotification("3","t1","Ulasan Baru ⭐⭐⭐⭐⭐","Deni S. memberikan bintang 5 untuk servis PS5 DualSense",NotificationType.RATING,"EFX-0085",isRead=true),
-        AppNotification("4","t1","Pembayaran Diterima","Rp 450.000 dari Rina K. (#EFX-0082) berhasil masuk",NotificationType.PAYMENT,"EFX-0082",isRead=true),
-        AppNotification("5","t1","Permintaan Baru","MacBook Air M2 dari Rina K. menunggu konfirmasi",NotificationType.ORDER_UPDATE,"EFX-0094",isRead=true)
-    )
+    LaunchedEffect(Unit) { viewModel.load() }
 
+    val notifications = viewModel.notifications
     val unreadCount = notifications.count { !it.isRead }
 
     Scaffold(
@@ -55,7 +49,9 @@ fun NotificationsScreen(
                         Text(
                             "Tandai semua dibaca",
                             fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Blue600,
-                            modifier = Modifier.clickable { }
+                            modifier = Modifier.clickable {
+                                notifications.filter { !it.isRead }.forEach { viewModel.markRead(it) }
+                            }
                         )
                     }
                 }
@@ -63,7 +59,11 @@ fun NotificationsScreen(
             }
         }
     ) { padding ->
-        if (notifications.isEmpty()) {
+        if (viewModel.isLoading && notifications.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Blue600)
+            }
+        } else if (notifications.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 EmptyState("🔔", "Belum Ada Notifikasi", "Notifikasi terbaru akan muncul di sini")
             }
@@ -81,8 +81,8 @@ fun NotificationsScreen(
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
                         )
                     }
-                    items(notifications.filter { !it.isRead }) { notif ->
-                        NotifItem(notif = notif, isUnread = true)
+                    items(notifications.filter { !it.isRead }, key = { it.id }) { notif ->
+                        NotifItem(notif = notif, isUnread = true, onClick = { viewModel.markRead(notif) })
                     }
                     item {
                         Text(
@@ -93,8 +93,8 @@ fun NotificationsScreen(
                         )
                     }
                 }
-                items(notifications.filter { it.isRead }) { notif ->
-                    NotifItem(notif = notif, isUnread = false)
+                items(notifications.filter { it.isRead }, key = { it.id }) { notif ->
+                    NotifItem(notif = notif, isUnread = false, onClick = {})
                 }
             }
         }
@@ -102,8 +102,9 @@ fun NotificationsScreen(
 }
 
 @Composable
-private fun NotifItem(notif: AppNotification, isUnread: Boolean) {
+private fun NotifItem(notif: AppNotification, isUnread: Boolean, onClick: () -> Unit) {
     val ef = MaterialTheme.efColors
+    val timeFmt = remember { java.text.SimpleDateFormat("dd MMM, HH:mm", java.util.Locale("id", "ID")) }
 
     val (iconEmoji, iconBg) = when (notif.type) {
         NotificationType.ORDER_UPDATE  -> "📋" to Blue600.copy(.12f)
@@ -116,7 +117,7 @@ private fun NotifItem(notif: AppNotification, isUnread: Boolean) {
         Modifier
             .fillMaxWidth()
             .background(if (isUnread) ef.bgElevated else Color.Transparent)
-            .clickable { }
+            .clickable { onClick() }
             .padding(horizontal = 20.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment     = Alignment.Top
@@ -131,7 +132,7 @@ private fun NotifItem(notif: AppNotification, isUnread: Boolean) {
             Text(notif.body, fontSize = 12.sp, color = ef.textSecondary,
                 modifier = Modifier.padding(top = 2.dp), lineHeight = 18.sp)
             Text(
-                "5 menit lalu",
+                timeFmt.format(notif.createdAt),
                 fontSize = 10.sp, color = ef.textMuted,
                 fontFamily = FontFamily.Monospace,
                 modifier = Modifier.padding(top = 4.dp)

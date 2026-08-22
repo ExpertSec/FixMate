@@ -14,11 +14,15 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import com.electrofix.data.LocalAppContainer
 import com.electrofix.data.model.*
 import com.electrofix.navigation.Routes
 import com.electrofix.ui.components.common.*
 import com.electrofix.ui.screens.customer.*
 import com.electrofix.ui.theme.*
+import com.electrofix.ui.viewmodel.AuthViewModel
+import com.electrofix.ui.viewmodel.OrderViewModel
+import com.electrofix.ui.viewmodel.rememberViewModel
 
 // ── Technician Home ───────────────────────────────────────
 
@@ -28,15 +32,25 @@ fun TechnicianHomeScreen(
     onQueueClick: () -> Unit,
     onNotifClick: () -> Unit,
     onProfileClick: () -> Unit,
+    onNewOrderClick: () -> Unit = {},
     onChatClick: (String) -> Unit = {}
 ) {
     val ef = MaterialTheme.efColors
+    val container = LocalAppContainer.current
+    val orderViewModel: OrderViewModel = rememberViewModel { OrderViewModel(container.orderRepository) }
+    val authViewModel: AuthViewModel = rememberViewModel { AuthViewModel(container.authRepository) }
     var currentRoute by remember { mutableStateOf(Routes.TECH_HOME) }
 
-    val incoming = listOf(
-        Order("EFX-0095","c2","Anwar M.","","","Samsung Galaxy S23",DeviceCategory.SMARTPHONE,"Baterai cepat habis dan sering restart sendiri secara tiba-tiba",200_000L,status=OrderStatus.PENDING),
-        Order("EFX-0094","c3","Rina K.","","","MacBook Air M2",DeviceCategory.LAPTOP,"Keyboard beberapa tombol tidak berfungsi setelah terkena tumpahan",500_000L,status=OrderStatus.PENDING)
-    )
+    LaunchedEffect(Unit) {
+        orderViewModel.loadMyOrders()
+        authViewModel.loadMe()
+    }
+
+    val awaitingConfirmation = orderViewModel.myOrders.filter { it.status == OrderStatus.PENDING_CONFIRMATION }
+    val activeOrders = orderViewModel.myOrders.filter {
+        it.status !in listOf(OrderStatus.DONE, OrderStatus.CANCELLED, OrderStatus.REJECTED, OrderStatus.PENDING_CONFIRMATION)
+    }
+    val me = authViewModel.loggedInUser
 
     Scaffold(
         containerColor = ef.bgBase,
@@ -44,8 +58,8 @@ fun TechnicianHomeScreen(
             EfBottomNav(
                 items = listOf(
                     BottomNavItem("Beranda","🏠",Routes.TECH_HOME),
-                    BottomNavItem("Antrian","📋",Routes.TECH_QUEUE, badgeCount = 5),
-                    BottomNavItem("Chat","💬","chat", badgeCount = 2),
+                    BottomNavItem("Antrian","📋",Routes.TECH_QUEUE, badgeCount = activeOrders.size),
+                    BottomNavItem("Chat","💬","chat"),
                     BottomNavItem("Profil","👤",Routes.TECH_PROFILE)
                 ),
                 currentRoute = currentRoute,
@@ -53,11 +67,20 @@ fun TechnicianHomeScreen(
                     when (it) {
                         Routes.TECH_QUEUE   -> onQueueClick()
                         Routes.TECH_PROFILE -> onProfileClick()
-                        "chat" -> onChatClick(incoming.firstOrNull()?.id ?: "")
+                        "chat" -> onChatClick(activeOrders.firstOrNull()?.id ?: "")
                         else -> currentRoute = it
                     }
                 }
             )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick        = onNewOrderClick,
+                containerColor = Blue600,
+                contentColor   = Color.White,
+                shape          = ShapeCircle,
+                modifier       = Modifier.size(54.dp)
+            ) { Text("+", fontSize = 24.sp, fontWeight = FontWeight.Light) }
         }
     ) { padding ->
         LazyColumn(
@@ -79,7 +102,7 @@ fun TechnicianHomeScreen(
                         ) {
                             Column {
                                 Text("Selamat datang", fontSize = 13.sp, color = Color(0xFF8BA8CC))
-                                Text("Budi Teknisi 🔧", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF0F6FF))
+                                Text("${me?.name ?: "Teknisi"} 🔧", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF0F6FF))
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Box(
@@ -92,47 +115,54 @@ fun TechnicianHomeScreen(
                                         fontFamily = FontFamily.Monospace)
                                 }
                                 Spacer(Modifier.height(6.dp))
-                                Text("⭐ 4.9 · 127 servis", fontSize = 11.sp, color = Color(0xFF8BA8CC),
+                                Text("⭐ ${me?.rating ?: 0.0} · ${me?.completedOrders ?: 0} servis", fontSize = 11.sp, color = Color(0xFF8BA8CC),
                                     fontFamily = FontFamily.Monospace)
                             }
                         }
                         Spacer(Modifier.height(16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TechStatTile("3", "Permintaan Baru", Amber400, Modifier.weight(1f))
-                            TechStatTile("5", "Antrian",         Blue400,  Modifier.weight(1f))
-                            TechStatTile("8", "Selesai/Bulan",   Green400, Modifier.weight(1f))
+                            TechStatTile("${awaitingConfirmation.size}", "Menunggu Konfirmasi", Amber400, Modifier.weight(1f))
+                            TechStatTile("${activeOrders.size}", "Antrian Saya",         Blue400,  Modifier.weight(1f))
+                            TechStatTile("${me?.completedOrders ?: 0}", "Selesai",   Green400, Modifier.weight(1f))
                         }
                     }
                 }
             }
 
-            // Incoming section header
+            item {
+                Box(Modifier.padding(20.dp)) {
+                    EfButton("➕ Ajukan Servis Baru", onNewOrderClick, Modifier.fillMaxWidth())
+                }
+            }
+
+            // Awaiting confirmation section header
             item {
                 Row(
-                    Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                    Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("⚡ Permintaan Masuk", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = ef.textPrimary, modifier = Modifier.weight(1f))
+                    Text("⚡ Menunggu Konfirmasi Pelanggan", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = ef.textPrimary, modifier = Modifier.weight(1f))
                     Box(
                         Modifier.clip(ShapeCircle)
                             .background(Amber500.copy(.12f))
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Text("3 Baru", fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                        Text("${awaitingConfirmation.size}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                             color = Amber400, fontFamily = FontFamily.Monospace)
                     }
                 }
             }
 
-            // Incoming cards
-            items(incoming) { order ->
+            if (awaitingConfirmation.isEmpty() && !orderViewModel.isLoading) {
+                item {
+                    EmptyState(emoji = "📭", title = "Tidak ada pengajuan tertunda", description = "Pengajuan servis yang belum dikonfirmasi pelanggan akan muncul di sini.")
+                }
+            }
+
+            items(awaitingConfirmation, key = { it.id }) { order ->
                 Box(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
-                    IncomingRequestCard(
-                        order    = order,
-                        onAccept = { onOrderClick(order.id) },
-                        onReject = {}
-                    )
+                    OrderCard(order = order, onCardClick = { onOrderClick(order.id) })
                 }
             }
             item { Spacer(Modifier.height(20.dp)) }
@@ -158,50 +188,6 @@ private fun TechStatTile(value: String, label: String, valueColor: Color, modifi
     }
 }
 
-@Composable
-fun IncomingRequestCard(
-    order: Order,
-    onAccept: () -> Unit,
-    onReject: () -> Unit
-) {
-    val ef = MaterialTheme.efColors
-    Box(
-        Modifier.fillMaxWidth().clip(ShapeLg)
-            .background(ef.bgCard)
-            .border(1.dp, ef.borderSubtle, ShapeLg)
-    ) {
-        // Left accent bar
-        Box(Modifier.width(3.dp).fillMaxHeight().align(Alignment.CenterStart).background(Amber400))
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 14.dp)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment     = Alignment.Top
-            ) {
-                Column(Modifier.weight(1f)) {
-                    MonoText("#${order.id}")
-                    Text("${order.deviceCategory.emoji} ${order.deviceName}", fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                        color = ef.textPrimary, modifier = Modifier.padding(top = 2.dp))
-                    Text("${order.customerName} · 5 menit lalu", fontSize = 12.sp, color = ef.textSecondary, modifier = Modifier.padding(top = 2.dp))
-                }
-                MonoText("Rp ${"%,d".format(order.estimatedPrice)}", color = ef.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(10.dp))
-            // Complaint box
-            Box(
-                Modifier.fillMaxWidth().clip(ShapeSm).background(ef.bgElevated).padding(10.dp, 10.dp)
-            ) {
-                Text("\"${order.complaint}...\"", fontSize = 13.sp, color = ef.textSecondary, lineHeight = 19.sp, maxLines = 2)
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                EfButton("✕ Tolak",  onReject, Modifier.weight(1f), variant = ButtonVariant.DANGER)
-                EfButton("✓ Terima Servis", onAccept, Modifier.weight(2f))
-            }
-        }
-    }
-}
-
 // ── Technician Queue Screen ───────────────────────────────
 
 @Composable
@@ -210,13 +196,15 @@ fun TechnicianQueueScreen(
     onBack: () -> Unit
 ) {
     val ef = MaterialTheme.efColors
-    val queue = listOf(
-        Order("EFX-0091","c1","Anwar M.","t1","Budi T.","iPhone 13 Pro",DeviceCategory.SMARTPHONE,"Layar retak",350_000L,status=OrderStatus.IN_PROGRESS),
-        Order("EFX-0088","c1","Anwar M.","t1","Budi T.","Laptop Asus ROG",DeviceCategory.LAPTOP,"Overheating",180_000L,status=OrderStatus.IN_QUEUE),
-        Order("EFX-0087","c4","Deni S.","t1","Budi T.","PS5 DualSense",DeviceCategory.CONSOLE,"Stick drift",95_000L,status=OrderStatus.IN_QUEUE),
-        Order("EFX-0086","c5","Sari W.","t1","Budi T.","Speaker JBL",DeviceCategory.AUDIO,"Tidak ada suara",70_000L,status=OrderStatus.IN_QUEUE),
-        Order("EFX-0084","c6","Tono H.","t1","Budi T.","Samsung Watch",DeviceCategory.SMARTWATCH,"Layar blank",150_000L,status=OrderStatus.IN_QUEUE)
-    )
+    val container = LocalAppContainer.current
+    val viewModel: OrderViewModel = rememberViewModel { OrderViewModel(container.orderRepository) }
+
+    LaunchedEffect(Unit) { viewModel.loadMyOrders() }
+
+    val queue = viewModel.myOrders.filter {
+        it.status !in listOf(OrderStatus.DONE, OrderStatus.CANCELLED, OrderStatus.REJECTED, OrderStatus.PENDING_CONFIRMATION)
+    }
+    val activeOrder = queue.firstOrNull { it.status == OrderStatus.IN_PROGRESS }
 
     Scaffold(
         containerColor = ef.bgBase,
@@ -232,45 +220,56 @@ fun TechnicianQueueScreen(
                         Text("${queue.size} perangkat menunggu", fontSize = 12.sp, color = ef.textSecondary)
                     }
                     Box(Modifier.clip(ShapeCircle).background(Purple500.copy(.12f)).padding(horizontal = 10.dp, vertical = 4.dp)) {
-                        Text("5 Aktif", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Purple500, fontFamily = FontFamily.Monospace)
+                        Text("${queue.size} Aktif", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Purple500, fontFamily = FontFamily.Monospace)
                     }
                 }
                 HorizontalDivider(color = ef.borderSubtle)
             }
         }
     ) { padding ->
+        if (viewModel.isLoading && queue.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Blue600)
+            }
+            return@Scaffold
+        }
+        if (queue.isEmpty()) {
+            EmptyState(emoji = "🎉", title = "Antrian kosong", description = "Belum ada pesanan yang kamu tangani.")
+            return@Scaffold
+        }
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Currently active
-            item {
-                Text("🔧 Sedang Dikerjakan", fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    color = ef.textPrimary, modifier = Modifier.padding(bottom = 8.dp))
-            }
-            item {
-                val active = queue.first { it.status == OrderStatus.IN_PROGRESS }
-                Box(
-                    Modifier.fillMaxWidth().clip(ShapeLg)
-                        .background(Blue600.copy(.08f))
-                        .border(1.5.dp, Blue600, ShapeLg)
-                ) {
-                    Column(Modifier.padding(14.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column {
-                                MonoText("#${active.id}")
-                                Text("${active.deviceCategory.emoji} ${active.deviceName}", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = ef.textPrimary)
-                                Text("${active.customerName} · 2j 15m pengerjaan", fontSize = 12.sp, color = ef.textSecondary)
+            if (activeOrder != null) {
+                item {
+                    Text("🔧 Sedang Dikerjakan", fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        color = ef.textPrimary, modifier = Modifier.padding(bottom = 8.dp))
+                }
+                item {
+                    Box(
+                        Modifier.fillMaxWidth().clip(ShapeLg)
+                            .background(Blue600.copy(.08f))
+                            .border(1.5.dp, Blue600, ShapeLg)
+                    ) {
+                        Column(Modifier.padding(14.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column {
+                                    MonoText("#${activeOrder.id}")
+                                    Text("${activeOrder.deviceCategory.emoji} ${activeOrder.deviceName}", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = ef.textPrimary)
+                                    Text(activeOrder.customerName, fontSize = 12.sp, color = ef.textSecondary)
+                                }
+                                EfBadge(activeOrder.status)
                             }
-                            EfBadge(active.status)
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        HorizontalDivider(color = ef.borderSubtle)
-                        Spacer(Modifier.height(10.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            MonoText("Rp ${"%,d".format(active.estimatedPrice)}", color = ef.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            EfButton("Update Status", { onOrderClick(active.id) }, variant = ButtonVariant.PRIMARY)
+                            Spacer(Modifier.height(10.dp))
+                            HorizontalDivider(color = ef.borderSubtle)
+                            Spacer(Modifier.height(10.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                MonoText("Rp ${"%,d".format(activeOrder.estimatedPrice)}", color = ef.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                EfButton("Update Status", { onOrderClick(activeOrder.id) }, variant = ButtonVariant.PRIMARY)
+                            }
                         }
                     }
                 }
@@ -282,8 +281,9 @@ fun TechnicianQueueScreen(
                 Text("📋 Antrian Berikutnya", fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     color = ef.textPrimary, modifier = Modifier.padding(bottom = 8.dp))
             }
-            itemsIndexed(queue.filter { it.status == OrderStatus.IN_QUEUE }) { i, order ->
-                QueueItem(order = order, queueNumber = i + 2, onOrderClick = { onOrderClick(order.id) })
+            val rest = queue.filter { it.id != activeOrder?.id }
+            itemsIndexed(rest, key = { _, o -> o.id }) { i, order ->
+                QueueItem(order = order, queueNumber = i + 1, onOrderClick = { onOrderClick(order.id) })
             }
         }
     }
@@ -320,15 +320,14 @@ fun TechnicianOrderDetailScreen(
     onBack: () -> Unit
 ) {
     val ef = MaterialTheme.efColors
+    val container = LocalAppContainer.current
+    val viewModel: OrderViewModel = rememberViewModel { OrderViewModel(container.orderRepository) }
     var showStatusSheet by remember { mutableStateOf(false) }
-    var currentStatus  by remember { mutableStateOf(OrderStatus.IN_PROGRESS) }
+    var finalPriceInput by remember { mutableStateOf("") }
+    var showPriceDialog by remember { mutableStateOf(false) }
 
-    val order = Order(
-        id = orderId, deviceName = "iPhone 13 Pro",
-        deviceCategory = DeviceCategory.SMARTPHONE,
-        complaint = "Layar retak, touch tidak responsif di bagian bawah layar",
-        estimatedPrice = 350_000L, customerName = "Anwar Murtado", status = currentStatus
-    )
+    LaunchedEffect(orderId) { viewModel.loadOrderDetail(orderId) }
+    val order = viewModel.selectedOrder
 
     Scaffold(
         containerColor = ef.bgBase,
@@ -341,6 +340,13 @@ fun TechnicianOrderDetailScreen(
             )
         }
     ) { padding ->
+        if (order == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                if (viewModel.isLoading) CircularProgressIndicator(color = Blue600)
+                else Text(viewModel.errorMessage ?: "Pesanan tidak ditemukan", color = ef.textSecondary)
+            }
+            return@Scaffold
+        }
         Box(Modifier.fillMaxSize().padding(padding)) {
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)
@@ -363,10 +369,10 @@ fun TechnicianOrderDetailScreen(
                         verticalAlignment     = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            EfAvatar("AM", 34.dp)
+                            EfAvatar(order.customerName.take(2).uppercase(), 34.dp)
                             Text(order.customerName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ef.textPrimary)
                         }
-                        EfBadge(currentStatus)
+                        EfBadge(order.status)
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -378,15 +384,36 @@ fun TechnicianOrderDetailScreen(
                             MonoText("Rp ${"%,d".format(order.estimatedPrice)}", color = ef.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
                         Column(horizontalAlignment = Alignment.End) {
                             Text("Harga Final", fontSize = 12.sp, color = ef.textSecondary)
-                            MonoText("Belum ditentukan", color = ef.textMuted, fontSize = 13.sp)
+                            if (order.finalPrice > 0) {
+                                MonoText("Rp ${"%,d".format(order.finalPrice)}", color = Green400, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            } else {
+                                Text(
+                                    "Tetapkan harga", color = Blue600, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.clickable { finalPriceInput = ""; showPriceDialog = true }
+                                )
+                            }
                         }
                     }
                 }
                 Spacer(Modifier.height(14.dp))
 
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EfButton("Update Status", { showStatusSheet = true }, Modifier.weight(1f))
-                    EfButton("💬 Chat", onChatClick, Modifier.weight(1f), variant = ButtonVariant.SECONDARY)
+                if (order.status == OrderStatus.PENDING_CONFIRMATION) {
+                    Box(
+                        Modifier.fillMaxWidth().clip(ShapeMd).background(Amber500.copy(.10f))
+                            .border(1.dp, Amber500.copy(.3f), ShapeMd).padding(14.dp)
+                    ) {
+                        Text(
+                            "⏳ Menunggu konfirmasi ${order.customerName}. Kamu bisa mulai update status setelah pelanggan menerima pengajuan ini.",
+                            fontSize = 13.sp, color = ef.textSecondary, lineHeight = 19.sp
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    EfButton("💬 Chat", onChatClick, Modifier.fillMaxWidth(), variant = ButtonVariant.SECONDARY)
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        EfButton("Update Status", { showStatusSheet = true }, Modifier.weight(1f))
+                        EfButton("💬 Chat", onChatClick, Modifier.weight(1f), variant = ButtonVariant.SECONDARY)
+                    }
                 }
                 Spacer(Modifier.height(24.dp))
             }
@@ -394,9 +421,37 @@ fun TechnicianOrderDetailScreen(
             // Status bottom sheet
             if (showStatusSheet) {
                 StatusUpdateSheet(
-                    currentStatus = currentStatus,
-                    onStatusSelected = { currentStatus = it; showStatusSheet = false },
+                    currentStatus = order.status,
+                    onStatusSelected = { newStatus ->
+                        viewModel.updateStatus(order.id, newStatus)
+                        showStatusSheet = false
+                    },
                     onDismiss = { showStatusSheet = false }
+                )
+            }
+
+            // Set final price dialog
+            if (showPriceDialog) {
+                AlertDialog(
+                    onDismissRequest = { showPriceDialog = false },
+                    title = { Text("Tetapkan Harga Final") },
+                    text = {
+                        OutlinedTextField(
+                            value = finalPriceInput,
+                            onValueChange = { finalPriceInput = it.filter { c -> c.isDigit() } },
+                            label = { Text("Harga (Rp)") },
+                            singleLine = true
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            finalPriceInput.toLongOrNull()?.let { viewModel.setFinalPrice(order.id, it) }
+                            showPriceDialog = false
+                        }) { Text("Simpan") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showPriceDialog = false }) { Text("Batal") }
+                    }
                 )
             }
         }
@@ -466,10 +521,18 @@ private fun StatusUpdateSheet(
 @Composable
 fun TechnicianHistoryScreen(onBack: () -> Unit) {
     val ef = MaterialTheme.efColors
-    val done = listOf(
-        Order("EFX-0085","c4","Deni S.","t1","Budi T.","PS5 DualSense",DeviceCategory.CONSOLE,"Stick drift",95_000L,status=OrderStatus.DONE),
-        Order("EFX-0082","c3","Rina K.","t1","Budi T.","Kamera Canon EOS",DeviceCategory.CAMERA,"Shutter macet",450_000L,status=OrderStatus.DONE)
-    )
+    val container = LocalAppContainer.current
+    val viewModel: OrderViewModel = rememberViewModel { OrderViewModel(container.orderRepository) }
+    val authViewModel: AuthViewModel = rememberViewModel { AuthViewModel(container.authRepository) }
+
+    LaunchedEffect(Unit) {
+        viewModel.loadMyOrders()
+        authViewModel.loadMe()
+    }
+
+    val done = viewModel.myOrders.filter { it.status == OrderStatus.DONE }
+    val totalEarnings = done.sumOf { if (it.finalPrice > 0) it.finalPrice else it.estimatedPrice }
+    val me = authViewModel.loggedInUser
 
     Scaffold(
         containerColor = ef.bgBase,
@@ -488,28 +551,28 @@ fun TechnicianHistoryScreen(onBack: () -> Unit) {
                         .padding(20.dp)
                 ) {
                     Column {
-                        Text("TOTAL PENGHASILAN BULAN INI", fontSize = 11.sp,
+                        Text("TOTAL PENGHASILAN", fontSize = 11.sp,
                             color = Color(0xFF8BA8CC), fontFamily = FontFamily.Monospace,
                             modifier = Modifier.padding(bottom = 4.dp))
-                        Text("Rp 2.450.000", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold,
+                        Text("Rp ${"%,d".format(totalEarnings)}", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold,
                             color = Color(0xFFF0F6FF), fontFamily = FontFamily.Monospace)
                         Spacer(Modifier.height(14.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                            Column { Text("8", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Green400, fontFamily = FontFamily.Monospace)
+                            Column { Text("${done.size}", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Green400, fontFamily = FontFamily.Monospace)
                                 Text("Selesai", fontSize = 10.sp, color = Color(0xFF8BA8CC)) }
                             Box(Modifier.width(1.dp).height(32.dp).background(Color.White.copy(.1f)))
-                            Column { Text("4.9", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Amber400, fontFamily = FontFamily.Monospace)
+                            Column { Text("${me?.rating ?: 0.0}", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Amber400, fontFamily = FontFamily.Monospace)
                                 Text("Avg. Rating", fontSize = 10.sp, color = Color(0xFF8BA8CC)) }
-                            Box(Modifier.width(1.dp).height(32.dp).background(Color.White.copy(.1f)))
-                            Column { Text("1.8j", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Blue400, fontFamily = FontFamily.Monospace)
-                                Text("Avg. Waktu", fontSize = 10.sp, color = Color(0xFF8BA8CC)) }
                         }
                     }
                 }
                 Spacer(Modifier.height(16.dp))
                 Text("Servis Selesai", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ef.textPrimary, modifier = Modifier.padding(bottom = 8.dp))
             }
-            items(done) { order ->
+            if (done.isEmpty() && !viewModel.isLoading) {
+                item { EmptyState(emoji = "🧾", title = "Belum ada riwayat", description = "Servis yang sudah selesai akan muncul di sini.") }
+            }
+            items(done, key = { it.id }) { order ->
                 OrderCard(order = order, onCardClick = {})
             }
         }
@@ -526,6 +589,13 @@ fun TechnicianProfileScreen(
     onBack: () -> Unit
 ) {
     val ef = MaterialTheme.efColors
+    val container = LocalAppContainer.current
+    val authViewModel: AuthViewModel = rememberViewModel { AuthViewModel(container.authRepository) }
+
+    LaunchedEffect(Unit) { authViewModel.loadMe() }
+    val me = authViewModel.loggedInUser
+    val initials = (me?.name ?: "").trim().split(" ").filter { it.isNotBlank() }.take(2).map { it.first().uppercaseChar() }.joinToString("")
+
     Scaffold(
         containerColor = ef.bgBase,
         topBar = { EfTopBar("Profil Teknisi", onBack = onBack) }
@@ -541,23 +611,25 @@ fun TechnicianProfileScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box {
-                    EfAvatar("BT", 72.dp, Brush.linearGradient(listOf(Amber500, Color(0xFFD97706))))
+                    EfAvatar(initials.ifBlank { "?" }, 72.dp, Brush.linearGradient(listOf(Amber500, Color(0xFFD97706))))
                     Box(Modifier.size(26.dp).align(Alignment.BottomEnd).clip(CircleShape).background(Blue600)
                         .border(2.dp, Color(0xFF0D2550), CircleShape).clickable {},
                         contentAlignment = Alignment.Center) { Text("✎", fontSize = 12.sp, color = Color.White) }
                 }
                 Spacer(Modifier.height(12.dp))
                 Box(Modifier.clip(ShapeCircle).background(Amber500.copy(.15f)).padding(horizontal = 12.dp, vertical = 4.dp)) {
-                    Text("TEKNISI SENIOR", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Amber400, letterSpacing = .8.sp, fontFamily = FontFamily.Monospace)
+                    Text(
+                        (me?.specialization ?: "TEKNISI").uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                        color = Amber400, letterSpacing = .8.sp, fontFamily = FontFamily.Monospace
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("Budi Teknisi", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF0F6FF))
-                Text("budi.teknisi@electrofix.id", fontSize = 13.sp, color = Color(0xFF8BA8CC), modifier = Modifier.padding(top = 4.dp))
+                Text(me?.name ?: "Memuat...", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF0F6FF))
+                Text(me?.email ?: "", fontSize = 13.sp, color = Color(0xFF8BA8CC), modifier = Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(16.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    TechProfileStat("127", "Servis", Color(0xFF8BA8CC)); Box(Modifier.width(1.dp).height(32.dp).background(Color.White.copy(.1f)))
-                    TechProfileStat("4.9", "Rating", Amber400); Box(Modifier.width(1.dp).height(32.dp).background(Color.White.copy(.1f)))
-                    TechProfileStat("98%", "Success", Green400)
+                    TechProfileStat("${me?.completedOrders ?: 0}", "Servis", Color(0xFF8BA8CC)); Box(Modifier.width(1.dp).height(32.dp).background(Color.White.copy(.1f)))
+                    TechProfileStat("${me?.rating ?: 0.0}", "Rating", Amber400)
                 }
             }
             HorizontalDivider(color = ef.borderSubtle)
@@ -567,7 +639,7 @@ fun TechnicianProfileScreen(
                 ProfileMenuItem("🔔", Amber500.copy(.12f), "Notifikasi", trailingSwitch = true) {}
                 ProfileMenuItem("🔑", MaterialTheme.efColors.bgElevated, "Ubah Password") {}
                 EfDivider(Modifier.padding(vertical = 4.dp))
-                ProfileMenuItem("🚪", Red500.copy(.08f), "Keluar", textColor = Red400, onClick = onLogout)
+                ProfileMenuItem("🚪", Red500.copy(.08f), "Keluar", textColor = Red400, onClick = { authViewModel.logout(onLogout) })
             }
         }
     }

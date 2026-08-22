@@ -110,7 +110,8 @@ fun SplashScreen(onNavigate: () -> Unit) {
 @Composable
 fun RoleSelectScreen(
     onCustomerSelected: () -> Unit,
-    onTechnicianSelected: () -> Unit
+    onTechnicianSelected: () -> Unit,
+    onAdminSelected: () -> Unit = {}
 ) {
     var selectedRole by remember { mutableStateOf<UserRole?>(null) }
 
@@ -205,6 +206,16 @@ fun RoleSelectScreen(
                 selected  = selectedRole == UserRole.TECHNICIAN,
                 onClick   = { selectedRole = UserRole.TECHNICIAN }
             )
+            Spacer(Modifier.height(10.dp))
+            // Admin role card
+            RoleCard(
+                emoji     = "🛡️",
+                emojiColor= Purple500,
+                title     = "Admin",
+                subtitle  = "Verifikasi pendaftaran & kelola akun",
+                selected  = selectedRole == UserRole.ADMIN,
+                onClick   = { selectedRole = UserRole.ADMIN }
+            )
 
             Spacer(Modifier.height(24.dp))
 
@@ -214,6 +225,7 @@ fun RoleSelectScreen(
                     when (selectedRole) {
                         UserRole.CUSTOMER    -> onCustomerSelected()
                         UserRole.TECHNICIAN  -> onTechnicianSelected()
+                        UserRole.ADMIN       -> onAdminSelected()
                         null -> {}
                     }
                 },

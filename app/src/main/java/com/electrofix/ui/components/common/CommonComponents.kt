@@ -26,6 +26,7 @@ import com.electrofix.ui.theme.*
 @Composable
 fun EfBadge(status: OrderStatus) {
     val (label, bg, tint) = when (status) {
+        OrderStatus.PENDING_CONFIRMATION -> Triple("Menunggu Konfirmasi", Amber500.copy(.12f), Amber400)
         OrderStatus.PENDING        -> Triple("Menunggu",      Amber500.copy(.12f), Amber400)
         OrderStatus.ACCEPTED       -> Triple("Diterima",      Blue600.copy(.12f),  Blue400)
         OrderStatus.RECEIVED       -> Triple("Barang Diterima", Blue600.copy(.12f), Blue400)

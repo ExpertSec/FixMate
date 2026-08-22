@@ -14,9 +14,14 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
+import com.electrofix.data.LocalAppContainer
 import com.electrofix.data.model.*
 import com.electrofix.ui.components.common.*
 import com.electrofix.ui.theme.*
+import com.electrofix.ui.viewmodel.AuthViewModel
+import com.electrofix.ui.viewmodel.OrderViewModel
+import com.electrofix.ui.viewmodel.rememberViewModel
+import kotlinx.coroutines.launch
 
 // ── Rating Screen ─────────────────────────────────────────
 
@@ -27,9 +32,17 @@ fun CustomerRatingScreen(
     onBack: () -> Unit
 ) {
     val ef = MaterialTheme.efColors
+    val container = LocalAppContainer.current
+    val orderViewModel: OrderViewModel = rememberViewModel { OrderViewModel(container.orderRepository) }
+    val scope = rememberCoroutineScope()
     var rating    by remember { mutableStateOf(5) }
     var review    by remember { mutableStateOf("") }
     var imageUris by remember { mutableStateOf(listOf<String>()) }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var submitError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(orderId) { orderViewModel.loadOrderDetail(orderId) }
+    val order = orderViewModel.selectedOrder
 
     val ratingLabel = when (rating) {
         1 -> "Sangat Buruk 😞"
@@ -46,7 +59,24 @@ fun CustomerRatingScreen(
         bottomBar = {
             Surface(color = ef.bgSurface, border = BorderStroke(1.dp, ef.borderSubtle)) {
                 Column(Modifier.padding(20.dp, 12.dp, 20.dp, 28.dp)) {
-                    EfButton("Kirim Ulasan ⭐", onDone, Modifier.fillMaxWidth())
+                    if (submitError != null) {
+                        Text(submitError ?: "", color = Red400, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+                    }
+                    EfButton(
+                        text = if (isSubmitting) "Mengirim..." else "Kirim Ulasan ⭐",
+                        onClick = {
+                            isSubmitting = true; submitError = null
+                            scope.launch {
+                                when (val result = container.ratingRepository.createRating(orderId, rating, review, imageUris)) {
+                                    is com.electrofix.data.repository.ApiResult.Success -> onDone()
+                                    is com.electrofix.data.repository.ApiResult.Error -> submitError = result.message
+                                }
+                                isSubmitting = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isSubmitting
+                    )
                 }
             }
         }
@@ -94,8 +124,8 @@ fun CustomerRatingScreen(
                     contentAlignment = Alignment.Center
                 ) { Text("🔧", fontSize = 32.sp) }
                 Spacer(Modifier.height(12.dp))
-                Text("Budi Teknisi", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = ef.textPrimary)
-                Text("Teknisi Senior · 127 servis selesai", fontSize = 13.sp, color = ef.textSecondary, modifier = Modifier.padding(top = 4.dp))
+                Text(order?.technicianName?.ifBlank { "Teknisi" } ?: "Teknisi", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = ef.textPrimary)
+                Text("${order?.deviceName ?: ""} · Rp ${"%,d".format(order?.finalPrice ?: order?.estimatedPrice ?: 0)}", fontSize = 13.sp, color = ef.textSecondary, modifier = Modifier.padding(top = 4.dp))
                 EfDivider(Modifier.padding(vertical = 14.dp))
                 Text("Bagaimana pengalaman Anda?", fontSize = 13.sp, color = ef.textSecondary)
                 Spacer(Modifier.height(12.dp))
@@ -146,15 +176,20 @@ fun CustomerOrdersScreen(
     onBack: () -> Unit
 ) {
     val ef = MaterialTheme.efColors
+    val container = LocalAppContainer.current
+    val orderViewModel: OrderViewModel = rememberViewModel { OrderViewModel(container.orderRepository) }
     val tabs = listOf("Semua", "Aktif", "Selesai", "Ditolak")
     var selectedTab by remember { mutableStateOf(0) }
 
-    val allOrders = listOf(
-        Order("EFX-0091","c1","Anwar M.","t1","Budi T.","iPhone 13 Pro",DeviceCategory.SMARTPHONE,"Layar retak",350_000L,status=OrderStatus.IN_PROGRESS),
-        Order("EFX-0088","c1","Anwar M.","t1","Budi T.","Laptop Asus ROG",DeviceCategory.LAPTOP,"Overheating",180_000L,status=OrderStatus.IN_QUEUE),
-        Order("EFX-0085","c1","Anwar M.","t1","Budi T.","PS5 DualSense",DeviceCategory.CONSOLE,"Stick drift",95_000L,status=OrderStatus.DONE),
-        Order("EFX-0082","c1","Anwar M.","t1","Budi T.","Kamera Canon EOS",DeviceCategory.CAMERA,"Shutter macet",450_000L,status=OrderStatus.DONE)
-    )
+    LaunchedEffect(Unit) { orderViewModel.loadMyOrders() }
+
+    val allOrders = orderViewModel.myOrders
+    val filteredOrders = when (selectedTab) {
+        1 -> allOrders.filter { it.status !in listOf(OrderStatus.DONE, OrderStatus.CANCELLED, OrderStatus.REJECTED) }
+        2 -> allOrders.filter { it.status == OrderStatus.DONE }
+        3 -> allOrders.filter { it.status in listOf(OrderStatus.REJECTED, OrderStatus.CANCELLED) }
+        else -> allOrders
+    }
 
     Scaffold(
         containerColor = ef.bgBase,
@@ -187,12 +222,20 @@ fun CustomerOrdersScreen(
             }
             HorizontalDivider(color = ef.borderSubtle)
 
-            LazyColumn(
-                contentPadding      = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(allOrders) { order ->
-                    OrderCard(order = order, onCardClick = { onOrderClick(order.id) })
+            if (orderViewModel.isLoading && allOrders.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Blue600)
+                }
+            } else if (filteredOrders.isEmpty()) {
+                EmptyState(emoji = "📋", title = "Belum ada pesanan", description = "Pesanan servis Anda akan muncul di sini.")
+            } else {
+                LazyColumn(
+                    contentPadding      = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(filteredOrders, key = { it.id }) { order ->
+                        OrderCard(order = order, onCardClick = { onOrderClick(order.id) })
+                    }
                 }
             }
         }
@@ -210,6 +253,18 @@ fun CustomerProfileScreen(
     onBack: () -> Unit
 ) {
     val ef = MaterialTheme.efColors
+    val container = LocalAppContainer.current
+    val authViewModel: AuthViewModel = rememberViewModel { AuthViewModel(container.authRepository) }
+    val orderViewModel: OrderViewModel = rememberViewModel { OrderViewModel(container.orderRepository) }
+
+    LaunchedEffect(Unit) {
+        authViewModel.loadMe()
+        orderViewModel.loadMyOrders()
+    }
+
+    val user = authViewModel.loggedInUser
+    val doneCount = orderViewModel.myOrders.count { it.status == OrderStatus.DONE }
+    val initials = (user?.name ?: "").trim().split(" ").filter { it.isNotBlank() }.take(2).map { it.first().uppercaseChar() }.joinToString().replace(", ", "")
 
     Scaffold(
         containerColor = ef.bgBase,
@@ -231,7 +286,7 @@ fun CustomerProfileScreen(
             ) {
                 Box {
                     EfAvatar(
-                        "AM", 72.dp,
+                        initials.ifBlank { "?" }, 72.dp,
                         Brush.linearGradient(listOf(Blue600, Color(0xFF1D4ED8)))
                     )
                     Box(
@@ -244,31 +299,29 @@ fun CustomerProfileScreen(
                     ) { Text("✎", fontSize = 12.sp, color = Color.White) }
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("Anwar Murtado", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = ef.textPrimary)
-                Text("anwar.murtado@email.com", fontSize = 13.sp, color = ef.textSecondary, modifier = Modifier.padding(top = 4.dp))
+                Text(user?.name ?: "Memuat...", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = ef.textPrimary)
+                Text(user?.email ?: "", fontSize = 13.sp, color = ef.textSecondary, modifier = Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(16.dp))
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    ProfileStat("7", "Pesanan")
+                    ProfileStat("${orderViewModel.myOrders.size}", "Pesanan")
                     Box(Modifier.width(1.dp).height(32.dp).background(ef.borderSubtle))
-                    ProfileStat("5", "Selesai")
-                    Box(Modifier.width(1.dp).height(32.dp).background(ef.borderSubtle))
-                    ProfileStat("4.8", "Rating")
+                    ProfileStat("$doneCount", "Selesai")
                 }
             }
             EfDivider()
 
             // Menu items
             Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                ProfileMenuItem("👤", Blue600.copy(.12f), "Edit Profil", "Anwar Murtado") {}
+                ProfileMenuItem("👤", Blue600.copy(.12f), "Edit Profil", user?.name ?: "") {}
                 ProfileMenuItem("💳", Green500.copy(.12f), "Metode Pembayaran", "Midtrans", onClick = onPaymentClick)
                 ProfileMenuItem("🔔", Amber500.copy(.12f), "Notifikasi", trailingSwitch = true) {}
                 ProfileMenuToggle("🌙", Purple500.copy(.12f), "Tema Gelap", isDarkTheme, onThemeToggle)
                 ProfileMenuItem("🔑", ef.bgElevated, "Ubah Password") {}
                 EfDivider(Modifier.padding(vertical = 4.dp))
-                ProfileMenuItem("🚪", Red500.copy(.08f), "Keluar", textColor = Red400, onClick = onLogout)
+                ProfileMenuItem("🚪", Red500.copy(.08f), "Keluar", textColor = Red400, onClick = { authViewModel.logout(onLogout) })
             }
             Spacer(Modifier.height(32.dp))
         }
@@ -358,6 +411,57 @@ fun CustomerPaymentMethodsScreen(onBack: () -> Unit) {
             Text("Pilih metode pembayaran default", fontSize = 13.sp, color = ef.textSecondary,
                 modifier = Modifier.padding(bottom = 16.dp))
             PaymentMethodList(selected = selected, onSelect = { selected = it })
+        }
+    }
+}
+
+@Composable
+private fun PaymentMethodList(selected: PaymentMethod, onSelect: (PaymentMethod) -> Unit) {
+    val ef = MaterialTheme.efColors
+    val options = listOf(
+        Triple(PaymentMethod.MIDTRANS_BANK_TRANSFER, "🏦", "Transfer Bank" to "Virtual account semua bank"),
+        Triple(PaymentMethod.MIDTRANS_GOPAY, "🟢", "GoPay" to "Bayar via aplikasi Gojek"),
+        Triple(PaymentMethod.MIDTRANS_OVO, "🟣", "OVO" to "Bayar via aplikasi OVO"),
+        Triple(PaymentMethod.MIDTRANS_DANA, "🔵", "DANA" to "Bayar via aplikasi DANA"),
+        Triple(PaymentMethod.MIDTRANS_QRIS, "🔳", "QRIS" to "Scan QR, semua e-wallet & bank")
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        options.forEach { (method, emoji, texts) ->
+            val (title, subtitle) = texts
+            val isSelected = method == selected
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(ShapeMd)
+                    .background(if (isSelected) Blue600.copy(.08f) else ef.bgCard)
+                    .border(if (isSelected) 1.5.dp else 1.dp, if (isSelected) Blue600 else ef.borderSubtle, ShapeMd)
+                    .clickable { onSelect(method) }
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    Modifier.size(40.dp).clip(ShapeMd).background(ef.bgElevated),
+                    contentAlignment = Alignment.Center
+                ) { Text(emoji, fontSize = 18.sp) }
+
+                Column(Modifier.weight(1f)) {
+                    Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = ef.textPrimary)
+                    Text(subtitle, fontSize = 12.sp, color = ef.textSecondary, modifier = Modifier.padding(top = 2.dp))
+                }
+
+                Box(
+                    Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(if (isSelected) Blue600 else Color.Transparent)
+                        .border(1.5.dp, if (isSelected) Blue600 else ef.borderSubtle, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isSelected) Text("✓", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }

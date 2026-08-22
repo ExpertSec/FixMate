@@ -15,11 +15,16 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.*
+import com.electrofix.data.AppContainer
+import com.electrofix.data.LocalAppContainer
 import com.electrofix.data.model.UserRole
 import com.electrofix.ui.components.common.*
 import com.electrofix.ui.theme.*
+import com.electrofix.ui.viewmodel.AuthViewModel
+import com.electrofix.ui.viewmodel.rememberViewModel
 
 // ── Login Screen ──────────────────────────────────────────
 
@@ -31,12 +36,29 @@ fun LoginScreen(
     onBack: () -> Unit
 ) {
     val ef = MaterialTheme.efColors
+    val container = LocalAppContainer.current
+    val viewModel: AuthViewModel = rememberViewModel { AuthViewModel(container.authRepository) }
     var email    by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPass by remember { mutableStateOf(false) }
 
     val isCustomer = role == UserRole.CUSTOMER
-    val accentColor = if (isCustomer) Blue600 else Amber500
+    val isAdmin = role == UserRole.ADMIN
+    val accentColor = when (role) {
+        UserRole.CUSTOMER   -> Blue600
+        UserRole.TECHNICIAN -> Amber500
+        UserRole.ADMIN      -> Purple500
+    }
+    val roleEmoji = when (role) {
+        UserRole.CUSTOMER   -> "👤"
+        UserRole.TECHNICIAN -> "🔧"
+        UserRole.ADMIN      -> "🛡️"
+    }
+    val roleLabel = when (role) {
+        UserRole.CUSTOMER   -> "Masuk sebagai Pelanggan"
+        UserRole.TECHNICIAN -> "Masuk sebagai Teknisi"
+        UserRole.ADMIN      -> "Masuk sebagai Admin"
+    }
 
     Column(
         Modifier
@@ -65,10 +87,10 @@ fun LoginScreen(
                 Box(
                     Modifier.size(60.dp).clip(ShapeLg).background(accentColor.copy(.2f)),
                     contentAlignment = Alignment.Center
-                ) { Text(if (isCustomer) "👤" else "🔧", fontSize = 28.sp) }
+                ) { Text(roleEmoji, fontSize = 28.sp) }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    if (isCustomer) "Masuk sebagai Pelanggan" else "Masuk sebagai Teknisi",
+                    roleLabel,
                     fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF0F6FF)
                 )
             }
@@ -98,16 +120,43 @@ fun LoginScreen(
             )
             Spacer(Modifier.height(24.dp))
 
-            EfButton("Masuk", onLogin, Modifier.fillMaxWidth())
-            Spacer(Modifier.height(20.dp))
-
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                Text("Belum punya akun? ", fontSize = 14.sp, color = ef.textSecondary)
+            if (viewModel.errorMessage != null) {
                 Text(
-                    "Daftar sekarang",
-                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Blue600,
-                    modifier = Modifier.clickable { onRegister() }
+                    viewModel.errorMessage ?: "",
+                    color = Red400, fontSize = 13.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
                 )
+            }
+
+            EfButton(
+                text = if (viewModel.isLoading) "Memproses..." else "Masuk",
+                onClick = {
+                    if (!viewModel.isLoading) {
+                        viewModel.login(email.trim(), password, role) { onLogin() }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !viewModel.isLoading
+            )
+
+            if (!isAdmin) {
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    "Akun baru perlu diverifikasi Admin sebelum bisa login.",
+                    fontSize = 12.sp, color = ef.textMuted, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    Text("Belum punya akun? ", fontSize = 14.sp, color = ef.textSecondary)
+                    Text(
+                        "Daftar sekarang",
+                        fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Blue600,
+                        modifier = Modifier.clickable { onRegister() }
+                    )
+                }
+            } else {
+                Spacer(Modifier.height(20.dp))
             }
         }
     }
@@ -122,11 +171,16 @@ fun RegisterScreen(
     onBack: () -> Unit
 ) {
     val ef = MaterialTheme.efColors
+    val container = LocalAppContainer.current
+    val viewModel: AuthViewModel = rememberViewModel { AuthViewModel(container.authRepository) }
     var name     by remember { mutableStateOf("") }
     var email    by remember { mutableStateOf("") }
     var phone    by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmPw by remember { mutableStateOf("") }
+    var specialization by remember { mutableStateOf("") }
+    var validationError by remember { mutableStateOf<String?>(null) }
+    val isTechnician = role == UserRole.TECHNICIAN
 
     Column(
         Modifier
@@ -152,14 +206,49 @@ fun RegisterScreen(
             Spacer(Modifier.height(14.dp))
             EfInput(value = phone, onValueChange = { phone = it }, label = "Nomor HP", placeholder = "08xxxxxxxxxx",
                 leadingIcon = { Text("📞", fontSize = 16.sp, color = ef.textMuted) })
+            if (isTechnician) {
+                Spacer(Modifier.height(14.dp))
+                EfInput(value = specialization, onValueChange = { specialization = it }, label = "Keahlian / Spesialisasi",
+                    placeholder = "cth. Smartphone & Laptop",
+                    leadingIcon = { Text("🔧", fontSize = 16.sp, color = ef.textMuted) })
+            }
             Spacer(Modifier.height(14.dp))
             EfInput(value = password, onValueChange = { password = it }, label = "Password", placeholder = "Minimal 8 karakter",
                 leadingIcon = { Text("🔒", fontSize = 16.sp, color = ef.textMuted) })
             Spacer(Modifier.height(14.dp))
             EfInput(value = confirmPw, onValueChange = { confirmPw = it }, label = "Konfirmasi Password", placeholder = "Ulangi password",
                 leadingIcon = { Text("🔒", fontSize = 16.sp, color = ef.textMuted) })
-            Spacer(Modifier.height(28.dp))
-            EfButton("Buat Akun", onDone, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Pendaftaran akan diverifikasi Admin terlebih dahulu sebelum akun Anda bisa digunakan untuk login.",
+                fontSize = 12.sp, color = ef.textMuted, lineHeight = 17.sp
+            )
+            val displayedError = validationError ?: viewModel.errorMessage
+            if (displayedError != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(displayedError, color = Red400, fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(16.dp))
+            EfButton(
+                text = if (viewModel.isLoading) "Memproses..." else "Daftar & Ajukan Verifikasi",
+                onClick = {
+                    validationError = null
+                    viewModel.clearError()
+                    when {
+                        name.isBlank() || email.isBlank() || phone.isBlank() -> validationError = "Lengkapi semua data wajib"
+                        isTechnician && specialization.isBlank() -> validationError = "Spesialisasi wajib diisi untuk teknisi"
+                        password.length < 8 -> validationError = "Password minimal 8 karakter"
+                        password != confirmPw -> validationError = "Konfirmasi password tidak cocok"
+                        else -> viewModel.register(
+                            name = name.trim(), email = email.trim(), password = password,
+                            phone = phone.trim(), role = role, specialization = specialization.trim(),
+                            onSuccess = onDone
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !viewModel.isLoading
+            )
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 Text("Sudah punya akun? ", fontSize = 14.sp, color = ef.textSecondary)

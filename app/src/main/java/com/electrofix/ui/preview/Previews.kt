@@ -45,7 +45,7 @@ private fun PreviewNotifications() = ElectroFixTheme(darkTheme = false) {
 @Composable
 private fun PreviewCustomerHome() = ElectroFixTheme(darkTheme = true) {
     CustomerHomeScreen(
-        onNewOrder = {}, onOrderClick = {}, onChatClick = {},
+        onOrderClick = {}, onChatClick = {},
         onProfileClick = {}, onNotifClick = {}, onOrdersClick = {}
     )
 }
@@ -54,7 +54,7 @@ private fun PreviewCustomerHome() = ElectroFixTheme(darkTheme = true) {
 @Composable
 private fun PreviewCustomerHomeLight() = ElectroFixTheme(darkTheme = false) {
     CustomerHomeScreen(
-        onNewOrder = {}, onOrderClick = {}, onChatClick = {},
+        onOrderClick = {}, onChatClick = {},
         onProfileClick = {}, onNotifClick = {}, onOrdersClick = {}
     )
 }
@@ -62,7 +62,7 @@ private fun PreviewCustomerHomeLight() = ElectroFixTheme(darkTheme = false) {
 @Preview(name = "New Order Form — Dark", showBackground = true)
 @Composable
 private fun PreviewNewOrder() = ElectroFixTheme(darkTheme = true) {
-    CustomerNewOrderScreen(onSubmit = {}, onBack = {})
+    com.electrofix.ui.screens.technician.TechnicianNewOrderScreen(onSubmit = {}, onBack = {})
 }
 
 @Preview(name = "Tracking — Dark", showBackground = true)
@@ -131,7 +131,7 @@ private fun PreviewTechProfile() = ElectroFixTheme(darkTheme = false) {
 @Composable
 private fun PreviewCustomerHomeTablet() = ElectroFixTheme(darkTheme = true) {
     CustomerHomeScreen(
-        onNewOrder = {}, onOrderClick = {}, onChatClick = {},
+        onOrderClick = {}, onChatClick = {},
         onProfileClick = {}, onNotifClick = {}, onOrdersClick = {}
     )
 }

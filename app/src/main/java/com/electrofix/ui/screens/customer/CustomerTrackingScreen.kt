@@ -12,9 +12,14 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import com.electrofix.data.LocalAppContainer
 import com.electrofix.data.model.*
 import com.electrofix.ui.components.common.*
 import com.electrofix.ui.theme.*
+import com.electrofix.ui.viewmodel.OrderViewModel
+import com.electrofix.ui.viewmodel.rememberViewModel
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 // Status step data
 data class TrackingStep(
@@ -26,6 +31,31 @@ data class TrackingStep(
     val isActive: Boolean = false
 )
 
+private val STEP_DEFINITIONS = listOf(
+    OrderStatus.PENDING_CONFIRMATION to ("Menunggu Konfirmasi Anda" to "Teknisi mengajukan servis, mohon konfirmasi"),
+    OrderStatus.ACCEPTED to ("Dikonfirmasi" to "Anda menerima pengajuan servis"),
+    OrderStatus.IN_PROGRESS to ("Sedang Dikerjakan" to "Teknisi sedang mengerjakan perangkat Anda"),
+    OrderStatus.QUALITY_CHECK to ("Quality Check" to "Verifikasi hasil perbaikan"),
+    OrderStatus.DONE to ("Selesai & Siap Diambil" to "Perangkat siap dikembalikan")
+)
+
+private fun buildTrackingSteps(order: Order): List<TrackingStep> {
+    val historyByStatus = order.statusHistory.associateBy { it.status }
+    val timeFmt = SimpleDateFormat("dd MMM, HH:mm", Locale("id", "ID"))
+    val currentIndex = STEP_DEFINITIONS.indexOfFirst { it.first == order.status }.takeIf { it != -1 } ?: 0
+    return STEP_DEFINITIONS.mapIndexed { idx, (status, texts) ->
+        val hist = historyByStatus[status]
+        TrackingStep(
+            status = status,
+            title = texts.first,
+            description = texts.second,
+            timeLabel = hist?.let { timeFmt.format(it.timestamp) } ?: "",
+            isDone = idx < currentIndex || status == OrderStatus.DONE && order.status == OrderStatus.DONE,
+            isActive = idx == currentIndex && order.status != OrderStatus.DONE
+        )
+    }
+}
+
 @Composable
 fun CustomerTrackingScreen(
     orderId: String,
@@ -34,25 +64,11 @@ fun CustomerTrackingScreen(
     onBack: () -> Unit
 ) {
     val ef = MaterialTheme.efColors
+    val container = LocalAppContainer.current
+    val viewModel: OrderViewModel = rememberViewModel { OrderViewModel(container.orderRepository) }
 
-    // Dummy order for preview
-    val order = remember {
-        Order(
-            id = orderId, deviceName = "motherboard gigabyte A520 KV2",
-            deviceCategory = DeviceCategory.SMARTPHONE,
-            complaint = "tidak booting kipas nyala",
-            estimatedPrice = 350_000L, status = OrderStatus.IN_PROGRESS,
-            technicianId = "t1", technicianName = "Budi Teknisi"
-        )
-    }
-
-    val steps = listOf(
-        TrackingStep(OrderStatus.PENDING,      "Permintaan Terkirim",    "Servis berhasil diajukan ke teknisi",       "Hari ini, 07:30", isDone = true),
-        TrackingStep(OrderStatus.ACCEPTED,     "Diterima Teknisi",       "Budi Teknisi menerima permintaan servis",   "Hari ini, 07:45", isDone = true),
-        TrackingStep(OrderStatus.IN_PROGRESS,  "Sedang Dikerjakan",      "Teknisi sedang mengerjakan perangkat Anda", "Hari ini, 09:00", isActive = true),
-        TrackingStep(OrderStatus.QUALITY_CHECK,"Quality Check",          "Verifikasi hasil perbaikan"),
-        TrackingStep(OrderStatus.DONE,         "Selesai & Siap Diambil", "Perangkat siap dikembalikan")
-    )
+    LaunchedEffect(orderId) { viewModel.loadOrderDetail(orderId) }
+    val order = viewModel.selectedOrder
 
     Scaffold(
         containerColor = ef.bgBase,
@@ -65,6 +81,14 @@ fun CustomerTrackingScreen(
             )
         }
     ) { padding ->
+        if (order == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                if (viewModel.isLoading) CircularProgressIndicator(color = Blue600)
+                else Text(viewModel.errorMessage ?: "Pesanan tidak ditemukan", color = ef.textSecondary)
+            }
+            return@Scaffold
+        }
+        val steps = buildTrackingSteps(order)
         Column(
             Modifier
                 .fillMaxSize()
@@ -92,7 +116,25 @@ fun CustomerTrackingScreen(
 
             // Actions
             Column(Modifier.padding(horizontal = 20.dp)) {
-                if (order.status == OrderStatus.DONE) {
+                if (order.status == OrderStatus.PENDING_CONFIRMATION) {
+                    Text(
+                        "Teknisi ${order.technicianName} mengajukan servis ini seharga Rp ${"%,d".format(order.estimatedPrice)}. Konfirmasi untuk melanjutkan.",
+                        fontSize = 13.sp, color = ef.textSecondary, lineHeight = 19.sp,
+                        modifier = Modifier.padding(bottom = 14.dp)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        EfButton(
+                            "✕ Tolak",
+                            { viewModel.respondToOrder(order.id, accept = false) { onBack() } },
+                            Modifier.weight(1f), variant = ButtonVariant.DANGER
+                        )
+                        EfButton(
+                            "✓ Terima",
+                            { viewModel.respondToOrder(order.id, accept = true) { viewModel.loadOrderDetail(order.id) } },
+                            Modifier.weight(1f)
+                        )
+                    }
+                } else if (order.status == OrderStatus.DONE) {
                     EfButton(
                         text     = "⭐ Beri Rating & Ulasan",
                         onClick  = onRateClick,
@@ -150,7 +192,7 @@ private fun TrackingHeroCard(order: Order) {
                 verticalAlignment     = Alignment.CenterVertically
             ) {
                 MonoText(
-                    "Rp ${"%,d".format(order.estimatedPrice)}",
+                    "Rp ${"%,d".format(if (order.finalPrice > 0) order.finalPrice else order.estimatedPrice)}",
                     color = Blue600, fontSize = 16.sp, fontWeight = FontWeight.Bold
                 )
                 EfBadge(order.status)
@@ -169,7 +211,7 @@ private fun TrackingHeroCard(order: Order) {
                     )
                     Column {
                         Text(order.technicianName, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ef.textPrimary)
-                        Text("Teknisi Senior · ⭐ 4.9", fontSize = 11.sp, color = ef.textSecondary)
+                        Text("Teknisi", fontSize = 11.sp, color = ef.textSecondary)
                     }
                 }
             }
